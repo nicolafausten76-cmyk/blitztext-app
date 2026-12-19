@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     private lateinit var dictionary: EditText
     private var recording: Recording? = null
     private var busy = false
-    private var generation = 0
+    @Volatile private var generation = 0
     private val executor = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +47,7 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         layout.addView(TextView(this).apply { text = "Sprechklar"; textSize = 30f })
-        layout.addView(TextView(this).apply { text = "Lokale Spracheingabe · Vorschau 0.1.1\nKeine API-Gebühren. Keine Audio-Uploads.\nMaximal 90 Sekunden je Aufnahme."; textSize = 16f })
+        layout.addView(TextView(this).apply { text = "Lokale Spracheingabe · Version 0.2.0\nKeine API-Gebühren. Keine Audio-Uploads.\nMaximal 90 Sekunden je Aufnahme."; textSize = 16f })
         model = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("base", "tiny"))
             setSelection(if (prefs.getString("model", "base") == "tiny") 1 else 0)
@@ -64,6 +64,15 @@ class MainActivity : Activity() {
         layout.addView(dictionary)
         addButton(layout, "Einstellungen speichern") { save(); status.text = "Einstellungen gespeichert." }
         recordButton = addButton(layout, "Aufnahme starten") { toggle() }
+        addButton(layout, "Sprachmemo oder Audiodatei öffnen") {
+            if (!busy && recording == null) {
+                save()
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                }, 12)
+            }
+        }
         addButton(layout, "Abbrechen") { cancel() }
         output = EditText(this).apply { hint = "Dein Transkript"; minLines = 5; setSingleLine(false); setText(LastResult.text) }
         layout.addView(output)
@@ -139,6 +148,26 @@ class MainActivity : Activity() {
             }
         }
     }
+    @Deprecated("Uses the Activity document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 12 || resultCode != RESULT_OK || busy || recording != null) return
+        val uri = data?.data ?: return
+        val token = ++generation
+        busy = true
+        status.text = "Audiodatei wird lokal transkribiert …"
+        executor.execute {
+            try {
+                val text = AudioImport.transcribe(applicationContext, uri) { token != generation || Thread.currentThread().isInterrupted }
+                runOnUiThread { if (token == generation) {
+                    output.setText(text); LastResult.text = text
+                    status.text = if (text.isBlank()) "Keine Sprache erkannt." else "Audiodatei transkribiert."
+                } }
+            } catch (e: Exception) { runOnUiThread { if (token == generation) status.text = e.message ?: "Audioimport fehlgeschlagen." } }
+            finally { runOnUiThread { if (token == generation) busy = false } }
+        }
+    }
+
     private fun cancel() {
         // Inference already running may finish in the background, but its result is discarded.
         if (busy) { generation++; busy = false; status.text = "Ergebnis verworfen. Laufende Berechnung kann noch auslaufen."; return }

@@ -11,6 +11,9 @@ public sealed class Settings
     public string Model { get; set; } = "base";
     public string Dictionary { get; set; } = "n acht n => n8n";
     public string OllamaModel { get; set; } = "";
+    public bool HoldShortcut { get; set; }
+    public bool DirectDictation { get; set; }
+    public bool MuteDuringRecording { get; set; }
     public int Device { get; set; }
     public bool SaveHistory { get; set; }
 }
