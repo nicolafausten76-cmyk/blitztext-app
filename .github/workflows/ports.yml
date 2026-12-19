@@ -75,6 +75,34 @@ jobs:
           if (-not $app.WaitForExit(180000)) { $app.Kill(); throw "Memory/pipe transcription timed out" }
           Get-Content -LiteralPath "$env:RUNNER_TEMP/reference.stdout","$env:RUNNER_TEMP/reference.stderr"
           if ($app.ExitCode -ne 0) { throw "Reference words were not recognized by the memory/pipe path" }
+      - name: Build and verify the per-user Windows installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $package = New-Item -ItemType Directory -Path ports/dist/installer
+          [xml]$project = Get-Content -Raw ports/windows/Sprechklar/Sprechklar.csproj
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected app version' }
+          & $compiler "/DAppVersion=$version" "/O$($package.FullName)" ports/windows/Sprechklar.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $exe = Join-Path $package.FullName 'Sprechklar-Setup-x64.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'Sprechklar installation test'
+          $argsList = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="{0}"' -f $target))
+          $install = Start-Process $exe -ArgumentList $argsList -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw 'Installation failed' }
+          foreach ($file in Get-ChildItem ports/dist/Sprechklar -Recurse -File) {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path ports/dist/Sprechklar).Path,$file.FullName)
+            if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $target $relative)).Hash) { throw "Installed file mismatch: $relative" }
+          }
+          $app = Start-Process (Join-Path $target 'Sprechklar.exe') -ArgumentList '--smoke-test' -WorkingDirectory $target -WindowStyle Hidden -PassThru
+          if (-not $app.WaitForExit(20000) -or $app.ExitCode -ne 0 -or -not (Test-Path (Join-Path $target 'smoke-test.ok'))) { throw 'Installed app failed startup test' }
+          $remove = Start-Process (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path (Join-Path $target 'Sprechklar.exe'))) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-installer
+          path: ports/dist/installer/Sprechklar-Setup-x64.exe
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: candidate-windows
@@ -192,10 +220,14 @@ jobs:
         with:
           name: candidate-android
           path: checked/android
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-installer
+          path: checked/installer
       - name: Create file hashes before scanning
         shell: pwsh
         run: |
-          foreach ($platform in @("windows","android")) {
+          foreach ($platform in @("windows","android","installer")) {
             $root = (Resolve-Path "checked/$platform").Path
             "Source commit: $env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $root "SOURCE-COMMIT.txt")
             $lines = Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
@@ -227,7 +259,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --network none -v sprechklar-av-db:/var/lib/clamav:ro -v "$PWD/checked:/scan:ro" --entrypoint clamscan "$CLAMAV_IMAGE" --recursive --scan-archive=yes --alert-exceeds-max=yes --max-filesize=300M --max-scansize=600M --fail-if-cvd-older-than=7 /scan/windows 2>&1 | tee reports/windows-clamav.txt
+          docker run --rm --network none -v sprechklar-av-db:/var/lib/clamav:ro -v "$PWD/checked:/scan:ro" --entrypoint clamscan "$CLAMAV_IMAGE" --recursive --scan-archive=yes --alert-exceeds-max=yes --max-filesize=300M --max-scansize=600M --fail-if-cvd-older-than=7 /scan/windows /scan/installer 2>&1 | tee reports/windows-clamav.txt
       - name: Scan actual Android archive offline with ClamAV
         if: ${{ !cancelled() && steps.avprep.outcome == 'success' }}
         shell: bash
@@ -245,6 +277,11 @@ jobs:
         with:
           name: Sprechklar-Windows-x64-security-preview
           path: checked/windows/
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Sprechklar-Windows-x64-Setup
+          path: checked/installer/
           retention-days: 30
       - if: ${{ needs.android.outputs.signed == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
