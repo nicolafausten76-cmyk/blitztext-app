@@ -188,6 +188,14 @@ jobs:
           python3 ports/scripts/check_android_permissions.py ports/dist/android/android-permissions.txt
           if [[ "$SIGNED" == "true" ]]; then
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > ports/dist/android/android-signature.txt
+            # Public SHA-256 fingerprint of the Sprechklar distribution certificate.
+            expected_cert=444ce30076cfe8756d78351d77c36b24d91d3aca478ee786ca210aa1098eda80
+            actual_cert=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' ports/dist/android/android-signature.txt)
+            if [[ "$actual_cert" != "$expected_cert" ]]; then
+              echo "::error::APK signer differs from the Sprechklar distribution certificate"
+              exit 1
+            fi
+            echo "Verified Sprechklar release signer SHA-256: $actual_cert"
             cp "$apk" ports/dist/android/Sprechklar-Android-arm64.apk
           else
             cp "$apk" ports/dist/android/Sprechklar-Android-UNSIGNED.apk
