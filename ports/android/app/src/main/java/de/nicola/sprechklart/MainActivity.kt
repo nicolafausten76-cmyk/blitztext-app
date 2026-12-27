@@ -47,7 +47,7 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         layout.addView(TextView(this).apply { text = "Sprechklar"; textSize = 30f })
-        layout.addView(TextView(this).apply { text = "Lokale Spracheingabe · Version 0.2.0\nKeine API-Gebühren. Keine Audio-Uploads.\nMaximal 90 Sekunden je Aufnahme."; textSize = 16f })
+        layout.addView(TextView(this).apply { text = "Lokale Spracheingabe · Version 0.3.0\nKeine API-Gebühren. Keine Audio-Uploads.\nMaximal 90 Sekunden je Aufnahme."; textSize = 16f })
         model = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, arrayOf("base", "tiny"))
             setSelection(if (prefs.getString("model", "base") == "tiny") 1 else 0)
@@ -85,6 +85,32 @@ class MainActivity : Activity() {
             status.text = "Text kopiert."
         }
         addButton(layout, "Text verwerfen") { output.setText(""); LastResult.text = "" }
+        if (Build.VERSION.SDK_INT >= 33) {
+            addButton(layout, "Schwebenden Mikrofonknopf einschalten") {
+                save()
+                when {
+                    FloatingDictation.connected == null -> AlertDialog.Builder(this)
+                        .setTitle("Mikrofonknopf einrichten")
+                        .setMessage("Öffne unter Installierte Apps den Dienst „Sprechklar · Mikrofonknopf“ und aktiviere ihn. Er fügt dein Diktat am Cursor ein. Kehre dann hierher zurück und tippe erneut auf Einschalten.")
+                        .setNegativeButton("Abbrechen", null)
+                        .setPositiveButton("Bedienungshilfen öffnen") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }.show()
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
+                    !ModelStore.path(this, model.selectedItem.toString()).isFile ->
+                        status.text = "Bitte zuerst das Sprachmodell laden."
+                    else -> {
+                        startForegroundService(Intent(this, FloatingSession::class.java))
+                        status.text = "Tippe in einer App ins Textfeld und dann auf den Mikrofonknopf."
+                    }
+                }
+            }
+            addButton(layout, "Mikrofonknopf ausschalten") {
+                stopService(Intent(this, FloatingSession::class.java))
+                status.text = "Schwebender Mikrofonknopf ausgeschaltet."
+            }
+        }
         addButton(layout, "Spracheingabe in Android aktivieren") { save(); startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         addButton(layout, "Tastatur / Spracheingabe auswählen") { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker() }
         layout.addView(TextView(this).apply { text = "Für andere Apps: Sprechklar als Spracheingabe auswählen. Passwortfelder sind gesperrt. Diese erste Android-Fassung diktiert wortgetreu; Schreibmodi und Meetings folgen."; textSize = 14f })

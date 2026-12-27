@@ -1,1 +1,5 @@
-<resources><string name="voice_name">Sprechklar · Deutsch</string></resources>
+<resources><string name="voice_name">Sprechklar · Deutsch</string>
+    <bool name="floating_supported">false</bool>
+    <string name="floating_name">Sprechklar · Mikrofonknopf</string>
+    <string name="floating_description">Fügt dein lokal erkanntes Diktat am Cursor ein. Die normale Tastatur bleibt aktiv. Nur ein Tipp auf den schwebenden Knopf startet die Aufnahme.</string>
+</resources>

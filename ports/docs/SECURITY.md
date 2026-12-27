@@ -31,7 +31,7 @@ Diese Seite beschreibt technische Schutzmaßnahmen und Prüfgrenzen, keine Siche
 ## Android
 
 - Release-Build mit debuggable=false und jniDebuggable=false; keine Debug-Signierung.
-- Verpackte Berechtigungen werden auf RECORD_AUDIO und INTERNET begrenzt.
+- Die Paketprüfung erlaubt RECORD_AUDIO, INTERNET sowie FOREGROUND_SERVICE und FOREGROUND_SERVICE_MICROPHONE. Der optionale Mikrofonknopf ab Android 13 verwendet einen vom Nutzer freigegebenen Bedienungshilfedienst mit Eingabeverbindung. Er fragt keinen Fensterinhalt ab. Android startet die Mikrofonsitzung aus der sichtbaren App. Erst ein Tipp auf den Knopf startet eine Aufnahme.
 - Die App markiert kopierte Transkripte als sensibel; das ist kein vollständiger
   Schutz vor einem berechtigten Empfänger der aktuellen Zwischenablage.
 - Die Hauptansicht verwendet FLAG_SECURE gegen Screenshots/Recent-App-Vorschaubilder.
